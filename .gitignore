@@ -1,0 +1,32 @@
+# sucapital-supabase — .gitignore
+# Este repo es de arquitectura/docs. No debe contener código ejecutable ni secrets.
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Secrets — NUNCA deben existir aquí, pero por si acaso
+.env
+.env.*
+*.pem
+*.key
+supabase/.env
+
+# Supabase CLI (si alguien lo instala accidentalmente aquí)
+supabase/.branches
+supabase/.temp
+
+# Python / análisis exploratorio
+__pycache__/
+*.pyc
+*.ipynb_checkpoints/
+
+# Node (no debería existir, pero por seguridad)
+node_modules/
