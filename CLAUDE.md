@@ -1,24 +1,31 @@
 # SuCapital — Migración Supabase
-**Empresa:** SuCapital / R&G Capital SAS  
-**Proyecto:** Reemplazar el sistema Excel+Power Query por una aplicación web con Supabase (PostgreSQL)  
-**Stack:** Next.js / TypeScript / Supabase  
-**Fecha contexto:** 2026-04-22
+**Empresa:** SuCapital / R&G Capital SAS
+**Proyecto:** Reemplazar el sistema Excel+Power Query por una aplicación web con Supabase (PostgreSQL)
+**Stack:** Next.js / TypeScript / Supabase
+**Fecha snapshot:** 2026-04-23
 
 ---
 
-## ⚠️ GOBERNANZA DE ESTE REPO (leer primero)
+## GOBERNANZA DE ESTE REPO (leer primero)
 
-Este repo es de **arquitectura, documentación y propuestas**. No es el repo de la aplicación.
+Este repo (`sucapital-supabase`) es de **arquitectura, documentación y propuestas**.
+El repo de la aplicación es `struktura-web-corporativa` (separado, no tocar desde aquí).
 
-| Directorio | Propósito | ¿Editable por agentes? |
+| Directorio | Propósito | Editable por agentes |
 |---|---|---|
-| `docs/` | Documentación operativa verificada | Sí, solo correcciones con evidencia |
+| `docs/` | Documentación operativa verificada | Solo correcciones con evidencia numérica |
 | `proposals/sql/` | SQL propuesto, pendiente de triage | Sí, crear y editar libremente |
 | `proposals/architecture/` | ADRs y decisiones de diseño | Sí |
-| `triage/` | SQL aprobado listo para el repo de app | **Solo con aprobación humana explícita** |
+| `triage/` | SQL aprobado listo para mover al repo de app | Solo con aprobación humana explícita |
 | `context/` | Contexto de negocio para agentes | Solo lectura |
 
-**Regla absoluta:** ningún archivo de `proposals/` ni `triage/` se ejecuta desde este repo. Las migraciones reales viven en `struktura-web-corporativa/supabase/migrations/`.
+**Regla absoluta:** ningún archivo de este repo se ejecuta directamente contra ninguna base de datos.
+Las migraciones reales viven en `struktura-web-corporativa/supabase/migrations/`.
+
+**Proceso de triage:**
+```
+proposals/sql/  →  revisión humana  →  triage/  →  struktura-web-corporativa/supabase/migrations/
+```
 
 ---
 
@@ -99,9 +106,9 @@ operations → docs → uso_disponibilidad → tranches
 
 ### Flujo de caja Día 0 por tranche (desde cuenta compradores SUCAPITAL):
 ```
-- pv_deal_pricing           → GIRO_VENDEDOR (al vendedor de la factura)
-- commission × 0.60 (0.50)  → GIRO_COMISION_STRUKTURA
-- commission × 0.40 (0.50)  → GIRO_COMISION_SUCAPITAL (a cuenta propia SUCAPITAL)
+- pv_deal_pricing             → GIRO_VENDEDOR (al vendedor de la factura)
+- commission × 0.60 (o 0.50) → GIRO_COMISION_STRUKTURA
+- commission × 0.40 (o 0.50) → GIRO_COMISION_SUCAPITAL (a cuenta propia SUCAPITAL)
 ```
 
 ### Tipos de movimiento en `sucapital.subledger_entries`:
@@ -122,33 +129,28 @@ FV = PV × (1 + r)^(t/365)    ← NO usar interés simple
 ```
 
 ### TRANCHES — campos calculados al INSERT:
-**Documento:** `docs/FORMULAS_TRANCHES_SUPABASE.md`
-
 ```typescript
 // Conversión tasa de descuento mensual → EA
-const i_mensual     = tasa_mensual_desc / (1 - tasa_mensual_desc)
+const i_mensual      = tasa_mensual_desc / (1 - tasa_mensual_desc)
 const buyer_rate_dec = Math.pow(1 + i_mensual, 12) - 1
 
 // Precios
-const fv_portion        = fv_input  // o: pv_input * (1+r)^(days/365)
-const pv_buyer_pricing  = fv_portion / Math.pow(1 + buyer_rate_dec, days_pricing/365)
-const pv_deal_pricing   = fv_portion / Math.pow(1 + deal_rate_dec, days_pricing/365)
+const fv_portion         = fv_input
+const pv_buyer_pricing   = fv_portion / Math.pow(1 + buyer_rate_dec, days_pricing/365)
+const pv_deal_pricing    = fv_portion / Math.pow(1 + deal_rate_dec, days_pricing/365)
 const commission_pricing = pv_buyer_pricing - pv_deal_pricing
 ```
 
-### FULL_PAYMENTS — usuario ingresa solo tranche_doc_number + payment_date:
-**Documento:** `docs/FORMULAS_FULL_PAYMENTS_SUPABASE.md`
-
+### FULL_PAYMENTS — usuario ingresa tranche_doc_number + payment_date:
 ```typescript
-const days_from_trade  = differenceInDays(payment_date, trade_date)
-const pv_settled       = tranche.pv_buyer_pricing
-const payout_to_buyer  = pv_settled * Math.pow(1 + r, days_from_trade/365)
-const dias_cobertura   = differenceInDays(f_cobertura, payment_date)
-const saldo_cobertura  = payout_to_buyer * Math.pow(1 + r, dias_cobertura/365) - payout_to_buyer
+const days_from_trade = differenceInDays(payment_date, trade_date)
+const pv_settled      = tranche.pv_buyer_pricing
+const payout_to_buyer = pv_settled * Math.pow(1 + r, days_from_trade/365)
+const saldo_cobertura = payout_to_buyer * Math.pow(1 + r, dias_cobertura/365) - payout_to_buyer
 ```
 
 ### PARTIAL_PAYMENTS — usuario ingresa tranche_doc_number + payment_date + abono:
-**Documento:** `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` ← **PENDIENTE DE GENERAR**
+**Documento pendiente:** `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md`
 
 ```typescript
 const days_from_trade = differenceInDays(payment_date, trade_date)
@@ -162,7 +164,7 @@ const saldo_pv        = saldo_ini_pv - pv_abono
 
 **Propiedad matemática clave:**
 ```
-ΣFV_ABONO = fv_portion  ⟺  ΣPV_ABONO = pv_buyer_pricing
+Σ fv_abono = fv_portion  ⟺  Σ pv_abono = pv_buyer_pricing
 ```
 Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 
@@ -170,56 +172,49 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 
 ## REGLAS DE NEGOCIO CRÍTICAS
 
-### orden de INSERT obligatorio:
+### Orden de INSERT obligatorio:
 ```
 1. operations
 2. docs
-3. uso_disponibilidad         (SOLO si origen_inversion = 'REINVERSION')
+3. uso_disponibilidad             (SOLO si origen_inversion = 'REINVERSION')
 4. tranches
-5. sucapital.commission_entries  (1 fila por tranche)
-6. sucapital.subledger_entries   (3 filas por tranche: GIRO_VENDEDOR + 2 GIRO_COMISION)
+5. sucapital.commission_entries   (1 fila por tranche)
+6. sucapital.subledger_entries    (3 filas por tranche: GIRO_VENDEDOR + 2 GIRO_COMISION)
 ```
 
 ### Un tranche se cierra (Estado = CERRADO) cuando:
 - Existe un registro en `full_payments`, O
-- `ABS(saldo_pv_actual) < 500`  ← tolerancia de $500
+- `ABS(saldo_pv_actual) < 500` ← tolerancia de $500
 
 ### Restricciones únicas:
 - `full_payments.tranche_doc_number` es UNIQUE — solo un pago total por tranche
 - Un tranche no puede estar en `full_payments` Y `partial_payments` simultáneamente
 
-### Valor Actual de un tranche (calculado dinámico, va en VIEW):
-```typescript
-// Caso 1: pago total registrado → Valor Actual = 0
-// Caso 2: tiene abonos parciales → Valor Actual = saldo_fv del último abono,
-//          proyectado a hoy: saldo_fv * (1+r)^((TODAY-last_payment_date)/365)
-// Caso 3: sin pagos → pv_buyer_pricing * (1+r)^((TODAY-trade_date)/365)
-```
-
 ---
 
 ## ESTADO DEL PROYECTO
 
-### ✅ Documentado y verificado:
-- Arquitectura completa de la BD (`docs/ARQUITECTURA_SUPABASE.md`) — incl. capa financiera y corredores
-- Fórmulas de TRANCHES — todos los campos verificados al centavo (`docs/FORMULAS_TRANCHES_SUPABASE.md`)
-- Fórmulas de FULL_PAYMENTS — verificadas 14/14 filas (`docs/FORMULAS_FULL_PAYMENTS_SUPABASE.md`)
-- Fórmulas de PARTIAL_PAYMENTS — verificadas (casos BE-7586: days=9,14,26,40 cuadran al centavo)
-- Lógica VBA macro → TypeScript (en ARQUITECTURA_SUPABASE.md)
+### Frentes cerrados — no reabrir:
+- Arquitectura BD — `docs/ARQUITECTURA_SUPABASE.md` (12 tablas, 4 vistas, capa financiera, split corredores)
+- Fórmulas TRANCHES — verificadas al centavo — `docs/FORMULAS_TRANCHES_SUPABASE.md`
+- Fórmulas FULL_PAYMENTS — verificadas 14/14 filas — `docs/FORMULAS_FULL_PAYMENTS_SUPABASE.md`
+- Fórmulas PARTIAL_PAYMENTS — verificadas numéricamente (BE-7586: días=9,14,26,40 cuadran al centavo)
 - Modelo financiero STRUKTURA/SUCAPITAL — split comisiones, subledger, flujo de caja
-- Migration `001_public_schema.sql` — 12 tablas + función helper split
-- Migration `002_financial_layer.sql` — schema `sucapital` (3 tablas + 2 views)
+- Propuesta SQL `proposals/sql/001_public_schema_proposal.sql` — 12 tablas + función split
+- Propuesta SQL `proposals/sql/002_financial_layer_proposal.sql` — schema sucapital: 3 tablas + 2 views
+- Gobernanza del repo — README.md, .gitignore, estructura triage/
 
-### 🔄 En proceso:
-- `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` — fórmulas verificadas, falta el documento formal
+### Frente activo — único abierto:
+- **`docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md`**
+  - Bloqueado: necesita CSV export de la hoja `partial.PAYMENTS` del Excel
+  - El archivo `Registro_Operaciones_Template_PowerQuery.xlsx` tiene ZIP corrupto (solo 6 de 62 hojas)
+  - Workaround: exportar la hoja a CSV desde Excel y compartir en este repo
 
-### ❌ Pendiente:
-- `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` — necesita CSV/export de partial.PAYMENTS del Excel
-- Caso "sobrante" BE-7540/02 — patrón especial donde se abona valor fijo y se calcula FV al revés
-- API Routes / Server Actions en Next.js
-- Vistas SQL completas (tranches_enriched, disponibilidad_por_comprador)
-- Dashboard de disponibilidad por comprador
+### Pendiente — no empezar sin cerrar el frente activo:
+- Caso especial BE-7540/02 ("sobrante") — patrón donde se abona valor fijo y se calcula FV al revés
+- Vistas SQL completas (`tranches_enriched`, `disponibilidad_por_comprador`) en `proposals/`
 - RLS (Row Level Security) por corredor
+- API Routes / Server Actions → van en `struktura-web-corporativa`, no aquí
 
 ---
 
@@ -227,19 +222,19 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 
 | Archivo | Descripción | Estado |
 |---------|-------------|--------|
-| `docs/ARQUITECTURA_SUPABASE.md` | Schema completo, 12 tablas, 4 vistas, capa financiera, TypeScript | ✅ Verificado |
-| `docs/FORMULAS_TRANCHES_SUPABASE.md` | 27 columnas de TRANCHES, fórmulas verificadas al centavo | ✅ Verificado |
-| `docs/FORMULAS_FULL_PAYMENTS_SUPABASE.md` | Fórmulas de pagos totales verificadas 14/14 filas | ✅ Verificado |
-| `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` | Fórmulas de abonos parciales | ❌ Pendiente |
-| `proposals/sql/001_public_schema_proposal.sql` | Schema `public` — 12 tablas + función split | 🔄 Propuesta |
-| `proposals/sql/002_financial_layer_proposal.sql` | Schema `sucapital` — 3 tablas + 2 views | 🔄 Propuesta |
-| `context/perfil_flujo_trabajo_claude.md` | Contexto del negocio y vocabulario | ✅ |
+| `docs/ARQUITECTURA_SUPABASE.md` | Schema completo, 12 tablas, 4 vistas, capa financiera | Verificado |
+| `docs/FORMULAS_TRANCHES_SUPABASE.md` | 27 columnas de TRANCHES, fórmulas verificadas al centavo | Verificado |
+| `docs/FORMULAS_FULL_PAYMENTS_SUPABASE.md` | Fórmulas de pagos totales verificadas 14/14 filas | Verificado |
+| `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` | Fórmulas de abonos parciales | PENDIENTE |
+| `proposals/sql/001_public_schema_proposal.sql` | Schema `public` — 12 tablas + función split | Propuesta |
+| `proposals/sql/002_financial_layer_proposal.sql` | Schema `sucapital` — 3 tablas + 2 views | Propuesta |
+| `context/perfil_flujo_trabajo_claude.md` | Contexto del negocio y vocabulario | OK |
 
 ---
 
-## NOTAS PARA CLAUDE CODE
+## NOTAS PARA AGENTES
 
-1. **Leer siempre los docs en `/docs/` antes de implementar** — contienen las fórmulas exactas verificadas numéricamente contra el Excel real.
+1. **Leer siempre los docs en `/docs/` antes de proponer SQL** — contienen las fórmulas exactas verificadas contra el Excel real.
 2. **No usar interés simple** — todas las fórmulas son interés compuesto: `PV * (1+r)^(t/365)`
 3. **El INSERT de tranches va SIEMPRE después de operations y docs** — FK constraints lo exigen
 4. **La tasa `buyer_rate_dec` es EA (Efectiva Anual)** — viene convertida de tasa de descuento mensual
@@ -247,5 +242,5 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 6. **Partial payments encadenan**: cada abono usa el `saldo_fv` del abono anterior como `saldo_ini_fv`
 7. **STRUKTURA no tiene schema en la BD** — solo administra información. Todo lo financiero va en `sucapital.*`
 8. **Split de comisión**: llamar `public.get_commission_split_type(operation_number)` antes del INSERT de `sucapital.commission_entries` para determinar si aplica 60/40 o 50/50
-9. **Migraciones**: ejecutar `001_public_schema.sql` antes de `002_financial_layer.sql` (FK de `sucapital` hacia `public`)
+9. **Proposals, no migraciones**: todo SQL va en `proposals/sql/` con sufijo `_proposal`. Nada se ejecuta desde este repo.
 10. **NUMERIC(18,4)** para todos los montos en `sucapital.*`; **NUMERIC(18,2)** en `public.*`
