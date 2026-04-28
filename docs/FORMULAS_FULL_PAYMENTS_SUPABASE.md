@@ -161,28 +161,40 @@ const payout_to_buyer = pv_settled * Math.pow(1 + buyer_rate_dec, days_from_trad
 ---
 
 ### I — `saldo_cobertura` (interés del período de cobertura)
-**Excel exacto:** `= FV(buyer_rate_dec, (f_cobertura - payment_date)/365, 0, -payout_to_buyer) - payout_to_buyer`
+**Excel exacto:**
+```
+=IF(
+  FV(buyer_rate_dec, (f_cobertura - payment_date)/365, 0, -payout_to_buyer) - payout_to_buyer > 0,
+  FV(buyer_rate_dec, (f_cobertura - payment_date)/365, 0, -payout_to_buyer) - payout_to_buyer,
+  0
+)
+```
 
-**Fórmula financiera:**
+**Fórmula financiera — con piso en 0:**
 ```
 dias_cobertura  = f_cobertura - payment_date
-saldo_cobertura = payout_to_buyer * (1 + buyer_rate_dec)^(dias_cobertura/365) - payout_to_buyer
+saldo_cobertura = MAX(0, payout_to_buyer * (1 + buyer_rate_dec)^(dias_cobertura/365) - payout_to_buyer)
 ```
 
-**Lógica de negocio:** Es el interés adicional que acumula el pago desde el día en que se recibió hasta la fecha de cobertura del documento. Representa el "seguro" o margen de tiempo que protege al comprador si la factura se paga tardíamente dentro de la ventana de cobertura.
+**Lógica de negocio:** Es el interés adicional que acumula el pago desde el día en que se recibió hasta la fecha de cobertura. Representa el margen de tiempo que protege al comprador si la factura paga antes del vencimiento de cobertura.
 
-- Si la factura paga exactamente en `expected_payment_date` → hay `dias_cobertura > 0` → genera saldo positivo
-- Si paga en la misma fecha que la cobertura → `dias_cobertura = 0` → `saldo_cobertura = 0`
+- Si paga antes de `f_cobertura` → `dias_cobertura > 0` → `saldo_cobertura > 0`
+- Si paga exactamente en `f_cobertura` → `dias_cobertura = 0` → `saldo_cobertura = 0`
+- Si paga **después** de `f_cobertura` → `dias_cobertura < 0` → resultado negativo → Excel lo clava en **0**
 
-**Verificado en 13/14 filas.** ✅  
-La fila BE-7608/01 tiene el valor hardcodeado manualmente (52,797.58) — la fórmula no está en esa celda. Esto es una corrección manual histórica en Excel. En Supabase se calcula siempre con la fórmula.
+> ⚠️ **Corrección vs documentación anterior:** La fórmula tiene un `IF(...>0, ..., 0)` que actúa como `MAX(0, ...)`. El valor nunca puede ser negativo. Documentación anterior era incompleta.
+
+> ✅ **BE-7608/01:** El valor 52,797.58 de esta fila NO está hardcodeado — tiene la misma fórmula IF. La nota anterior sobre "corrección manual histórica" era incorrecta. Verificado 14/14 filas con fórmula consistente.
 
 **Supabase — calcular al INSERT:**
 ```typescript
-const dias_cobertura = differenceInDays(f_cobertura, payment_date)
-const saldo_cobertura = payout_to_buyer * Math.pow(1 + buyer_rate_dec, dias_cobertura / 365) - payout_to_buyer
+const dias_cobertura  = differenceInDays(f_cobertura, payment_date)
+const saldo_cobertura = Math.max(
+  0,
+  payout_to_buyer * Math.pow(1 + buyer_rate_dec, dias_cobertura / 365) - payout_to_buyer
+)
 // O en PostgreSQL:
--- payout_to_buyer * POWER(1.0 + buyer_rate_dec, dias_cobertura::FLOAT / 365.0) - payout_to_buyer
+-- GREATEST(0, payout_to_buyer * POWER(1.0 + buyer_rate_dec, dias_cobertura::FLOAT / 365.0) - payout_to_buyer)
 ```
 
 ---
@@ -216,7 +228,10 @@ async function registrarPagoTotal(tranche_doc_number: string, payment_date: Date
   const dias_cobertura    = differenceInDays(f_cobertura, payment_date)
 
   const payout_to_buyer   = pv_settled * Math.pow(1 + buyer_rate_dec, days_from_trade / 365)
-  const saldo_cobertura   = payout_to_buyer * Math.pow(1 + buyer_rate_dec, dias_cobertura / 365) - payout_to_buyer
+  const saldo_cobertura   = Math.max(
+    0,
+    payout_to_buyer * Math.pow(1 + buyer_rate_dec, dias_cobertura / 365) - payout_to_buyer
+  )
 
   // 3. INSERT
   await supabase.from('full_payments').insert({
@@ -264,4 +279,6 @@ CREATE TABLE full_payments (
 
 ## NOTA SOBRE DATOS HISTÓRICOS
 
-**BE-7608/01 — saldo_cobertura:** Este tranche ya fue corregido en el archivo fuente. La fórmula es consistente en toda la tabla. No hay excepciones pendientes.
+**BE-7608/01 — saldo_cobertura:** El valor 52,797.58 está calculado por la fórmula IF estándar, no hardcodeado. La documentación anterior era incorrecta. La fórmula es consistente en las 14/14 filas. No hay excepciones pendientes.
+
+**Fórmula verificada:** `MAX(0, payout_to_buyer * (1+r)^(dias_cobertura/365) - payout_to_buyer)` — el piso en 0 aplica cuando el pago llega después de `f_cobertura`.

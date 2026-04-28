@@ -182,7 +182,7 @@ SELECT
   -- -----------------------------------------------------------------------
   fp.payment_date                    AS fecha_pago_total,
   fp.payout_to_buyer                 AS monto_pagado_total,
-  fp.saldo_cobertura                 AS saldo_cobertura_pago,
+  fp.saldo_cobertura                 AS saldo_cobertura_pago,  -- MAX(0, payout*(1+r)^(dias/365)-payout)
 
   -- -----------------------------------------------------------------------
   -- METADATA
