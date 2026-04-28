@@ -2,7 +2,7 @@
 **Empresa:** SuCapital / R&G Capital SAS
 **Proyecto:** Reemplazar el sistema Excel+Power Query por una aplicación web con Supabase (PostgreSQL)
 **Stack:** Next.js / TypeScript / Supabase
-**Fecha snapshot:** 2026-04-23
+**Fecha snapshot:** 2026-04-28
 
 ---
 
@@ -157,16 +157,19 @@ const saldo_cobertura = payout_to_buyer * Math.pow(1 + r, dias_cobertura/365) - 
 ```
 
 ### PARTIAL_PAYMENTS — usuario ingresa tranche_doc_number + payment_date + abono:
-**Documento pendiente:** `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md`
+**Documento completo:** `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` — verificado 21/21 filas ✅
 
 ```typescript
-const days_from_trade = differenceInDays(payment_date, trade_date)
-const DT              = tranche.days_pricing
-const pv_abono        = abono / Math.pow(1 + r, days_from_trade/365)
-const fv_abono        = pv_abono * Math.pow(1 + r, DT/365)
+// Modo estándar (es_remate = false):
+const pv_abono  = abono / Math.pow(1 + r, days_from_trade / 365)
+const fv_abono  = pv_abono * Math.pow(1 + r, DT / 365)
+
+// Modo remate (es_remate = true  ⟺  ABS(saldo_pv) < 500):
+// pv_abono = saldo_ini_pv  →  fv_abono = saldo_ini_fv  →  abono = pv_abono * (1+r)^(d/365)
+
 // saldo_ini_fv: fv_portion (primer abono) o saldo_fv del abono anterior
-const saldo_fv        = saldo_ini_fv - fv_abono
-const saldo_pv        = saldo_ini_pv - pv_abono
+const saldo_fv = saldo_ini_fv - fv_abono
+const saldo_pv = saldo_ini_pv - pv_abono
 ```
 
 **Propiedad matemática clave:**
@@ -205,21 +208,22 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 - Arquitectura BD — `docs/ARQUITECTURA_SUPABASE.md` (12 tablas, 4 vistas, capa financiera, split corredores)
 - Fórmulas TRANCHES — verificadas al centavo — `docs/FORMULAS_TRANCHES_SUPABASE.md`
 - Fórmulas FULL_PAYMENTS — verificadas 14/14 filas — `docs/FORMULAS_FULL_PAYMENTS_SUPABASE.md`
-- Fórmulas PARTIAL_PAYMENTS — verificadas numéricamente (BE-7586: días=9,14,26,40 cuadran al centavo)
+- Fórmulas PARTIAL_PAYMENTS — verificadas 21/21 filas — `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md`
+  - Modo estándar y modo remate documentados; BE-7540/02 ("sobrante") resuelto
+  - Invariante `Σ fv_abono = fv_portion` verificado en todos los tranches cerrados
+- Contrato financiero — `docs/EXCEL_TO_SUPABASE_FINANCIAL_CONTRACT.md` (12 secciones, autoridad técnica)
 - Modelo financiero STRUKTURA/SUCAPITAL — split comisiones, subledger, flujo de caja
 - Propuesta SQL `proposals/sql/001_public_schema_proposal.sql` — 12 tablas + función split
 - Propuesta SQL `proposals/sql/002_financial_layer_proposal.sql` — schema sucapital: 3 tablas + 2 views
 - Gobernanza del repo — README.md, .gitignore, estructura triage/
 
 ### Frente activo — único abierto:
-- **`docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md`**
-  - Bloqueado: necesita CSV export de la hoja `partial.PAYMENTS` del Excel
-  - El archivo `Registro_Operaciones_Template_PowerQuery.xlsx` tiene ZIP corrupto (solo 6 de 62 hojas)
-  - Workaround: exportar la hoja a CSV desde Excel y compartir en este repo
+- **`proposals/sql/003_view_tranches_enriched_proposal.sql`** — VIEW `tranches_enriched` con estado ABIERTO/CERRADO, saldo FV/PV actual, días al vencimiento
+  - Depende de: 001 + 002 aprobados en triage (no empezar si no están en triage/)
 
-### Pendiente — no empezar sin cerrar el frente activo:
-- Caso especial BE-7540/02 ("sobrante") — patrón donde se abona valor fijo y se calcula FV al revés
-- Vistas SQL completas (`tranches_enriched`, `disponibilidad_por_comprador`) en `proposals/`
+### Pendiente — no empezar sin avance en frente activo:
+- Vistas completas (`disponibilidad_por_comprador`, `pagos_consolidados`) en `proposals/`
+- Pre-flight validation script para seeder de 38 operaciones (Fase 0)
 - RLS (Row Level Security) por corredor
 - API Routes / Server Actions → van en `struktura-web-corporativa`, no aquí
 
@@ -232,7 +236,8 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 | `docs/ARQUITECTURA_SUPABASE.md` | Schema completo, 12 tablas, 4 vistas, capa financiera | Verificado |
 | `docs/FORMULAS_TRANCHES_SUPABASE.md` | 27 columnas de TRANCHES, fórmulas verificadas al centavo | Verificado |
 | `docs/FORMULAS_FULL_PAYMENTS_SUPABASE.md` | Fórmulas de pagos totales verificadas 14/14 filas | Verificado |
-| `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` | Fórmulas de abonos parciales | PENDIENTE |
+| `docs/FORMULAS_PARTIAL_PAYMENTS_SUPABASE.md` | Fórmulas de abonos parciales verificadas 21/21 filas (modo estándar + remate) | Verificado |
+| `docs/EXCEL_TO_SUPABASE_FINANCIAL_CONTRACT.md` | Contrato técnico completo: 12 secciones, fórmulas canónicas, casos especiales, prohibiciones | Verificado |
 | `proposals/sql/001_public_schema_proposal.sql` | Schema `public` — 12 tablas + función split | Propuesta |
 | `proposals/sql/002_financial_layer_proposal.sql` | Schema `sucapital` — 3 tablas + 2 views | Propuesta |
 | `context/perfil_flujo_trabajo_claude.md` | Contexto del negocio y vocabulario | OK |
@@ -247,7 +252,4 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 4. **La tasa `buyer_rate_dec` es EA (Efectiva Anual)** — viene convertida de tasa de descuento mensual
 5. **`saldo_cobertura` puede ser 0** si el pagador pagó en la fecha exacta de cobertura
 6. **Partial payments encadenan**: cada abono usa el `saldo_fv` del abono anterior como `saldo_ini_fv`
-7. **STRUKTURA no tiene schema en la BD** — solo administra información. Todo lo financiero va en `sucapital.*`
-8. **Split de comisión**: llamar `public.get_commission_split_type(operation_number)` antes del INSERT de `sucapital.commission_entries` para determinar si aplica 60/40 o 50/50
-9. **Proposals, no migraciones**: todo SQL va en `proposals/sql/` con sufijo `_proposal`. Nada se ejecuta desde este repo.
-10. **NUMERIC(18,4)** para todos los montos en `sucapital.*`; **NUMERIC(18,2)** en `public.*`
+7. **STRUKTURA no tiene schema 
