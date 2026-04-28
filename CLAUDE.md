@@ -123,28 +123,48 @@ operations → docs → uso_disponibilidad → tranches
 
 ## FÓRMULAS FINANCIERAS CRÍTICAS
 
-### Tipo de interés: COMPUESTO siempre
+> ⚠️ **Autoridad:** `docs/EXCEL_TO_SUPABASE_FINANCIAL_CONTRACT.md` tiene precedencia sobre cualquier otro documento en caso de contradicción.
+
+### Paso 1 — Dos tasas distintas, dos tratamientos distintos
+
+El sistema maneja dos tasas con orígenes y naturalezas diferentes:
+
+| Tasa | Tabla | Naturaleza | Conversión requerida |
+|---|---|---|---|
+| `deal_discount_monthly_pct` | `operations` | Tasa de descuento **mensual anticipada** (se cobra sobre FV al inicio) | **SÍ** — ver fórmula abajo |
+| `buyer_rate_annual_pct` | `tranches` | Tasa **EA directa** — ya viene expresada como Efectiva Anual en % | **NO** — solo dividir por 100 |
+
+**Conversión de deal_discount_monthly_pct → deal_rate_annual_ea (en operations):**
 ```
-FV = PV × (1 + r)^(t/365)    ← NO usar interés simple
+d                  = deal_discount_monthly_pct / 100
+deal_rate_annual_ea = (1 − d)^(−12) − 1
+```
+
+**Por qué la fórmula canónica y no `(1+d)^12-1`:** porque `d` es anticipada — primero se convierte a tasa vencida mensual `i = d/(1-d)`, luego se compone. La forma canónica hace ambos pasos en uno. Usar `(1+d)^12-1` subestima el EA real.
+
+**buyer_rate_dec en tranches — columna GENERATED, sin conversión:**
+```
+buyer_rate_dec = buyer_rate_annual_pct / 100.0
+```
+
+### Paso 2 — Interés COMPUESTO siempre
+```
+FV = PV × (1 + r)^(t/365)    ← r es siempre EA en decimal; NUNCA interés simple
 ```
 
 ### TRANCHES — campos calculados al INSERT:
 ```typescript
-// Conversión tasa de descuento mensual anticipada → EA
-// Forma canónica: (1 - d)^(-12) - 1
-// donde d = tasa_mensual_desc (tasa anticipada, se cobra sobre FV al inicio)
-const buyer_rate_dec = Math.pow(1 - tasa_mensual_desc, -12) - 1
+// deal_rate_annual_ea viene calculado en operations al INSERT de la operación:
+// d = deal_discount_monthly_pct / 100
+// deal_rate_annual_ea = Math.pow(1 - d, -12) - 1
 
-// Equivalente en dos pasos (misma fórmula, menos directa):
-// const i_mensual  = tasa_mensual_desc / (1 - tasa_mensual_desc)
-// const buyer_rate_dec = Math.pow(1 + i_mensual, 12) - 1
-//
-// NUNCA usar: Math.pow(1 + tasa_mensual_desc, 12) - 1  ← ignora naturaleza anticipada
+// buyer_rate_dec es GENERATED ALWAYS en la tabla: buyer_rate_annual_pct / 100
+// No se calcula en el Server Action — PostgreSQL lo genera automáticamente.
 
-// Precios
+// Precios (congelados al INSERT — representan el acuerdo del día):
 const fv_portion         = fv_input
 const pv_buyer_pricing   = fv_portion / Math.pow(1 + buyer_rate_dec, days_pricing/365)
-const pv_deal_pricing    = fv_portion / Math.pow(1 + deal_rate_dec, days_pricing/365)
+const pv_deal_pricing    = fv_portion / Math.pow(1 + deal_rate_annual_ea, days_pricing/365)
 const commission_pricing = pv_buyer_pricing - pv_deal_pricing
 ```
 
@@ -216,13 +236,23 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 - Propuesta SQL `proposals/sql/001_public_schema_proposal.sql` — 12 tablas + función split
 - Propuesta SQL `proposals/sql/002_financial_layer_proposal.sql` — schema sucapital: 3 tablas + 2 views
 - Gobernanza del repo — README.md, .gitignore, estructura triage/
+- Propuesta SQL `proposals/sql/003_view_tranches_enriched_proposal.sql` — VIEW `tranches_enriched` + `vencimientos`
+  - Columnas dinámicas: valor_actual, utilidad_devengada, saldo_fv/pv_actual, estado_tranche, dias_al_vencimiento
+  - Estado CERRADO: full_payment existe O ABS(saldo_pv) < $500
+- Sistema disponibilidad analizado — reglas verificadas contra Power Query M:
+  - TODOS los ajustes afectan disponibilidad (incluyendo GMF); AFECTA_UTILIDAD solo filtra utilidad_ejecutada
+  - GMF automático: pago * 0.004 cuando days_from_trade ≤ 40
+  - Snapshot: TOTAL_DISPONIBLE = saldo_snp_anterior + pagos + abonos + SUM(todos los ajustes con signo)
 
 ### Frente activo — único abierto:
-- **`proposals/sql/003_view_tranches_enriched_proposal.sql`** — VIEW `tranches_enriched` con estado ABIERTO/CERRADO, saldo FV/PV actual, días al vencimiento
-  - Depende de: 001 + 002 aprobados en triage (no empezar si no están en triage/)
+- **`proposals/sql/004_view_disponibilidad_por_comprador_proposal.sql`** — VIEW `disponibilidad_por_comprador`
+  - saldo_disponible = total_disponible(snapshot activo) - SUM(usos del snapshot)
+  - Movimientos post-corte como columna informacional
+  - VIEW auxiliar `proximo_snapshot_preview` para pre-flight antes de nuevo corte
+  - Depende de: 001 aprobado en triage
 
 ### Pendiente — no empezar sin avance en frente activo:
-- Vistas completas (`disponibilidad_por_comprador`, `pagos_consolidados`) en `proposals/`
+- Vista `pagos_consolidados` (full + partial por tranche) en `proposals/`
 - Pre-flight validation script para seeder de 38 operaciones (Fase 0)
 - RLS (Row Level Security) por corredor
 - API Routes / Server Actions → van en `struktura-web-corporativa`, no aquí
@@ -240,6 +270,8 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 | `docs/EXCEL_TO_SUPABASE_FINANCIAL_CONTRACT.md` | Contrato técnico completo: 12 secciones, fórmulas canónicas, casos especiales, prohibiciones | Verificado |
 | `proposals/sql/001_public_schema_proposal.sql` | Schema `public` — 12 tablas + función split | Propuesta |
 | `proposals/sql/002_financial_layer_proposal.sql` | Schema `sucapital` — 3 tablas + 2 views | Propuesta |
+| `proposals/sql/003_view_tranches_enriched_proposal.sql` | VIEWs tranches_enriched + vencimientos + índice soporte | Propuesta |
+| `proposals/sql/004_view_disponibilidad_por_comprador_proposal.sql` | VIEWs disponibilidad_por_comprador + proximo_snapshot_preview + índices | Propuesta |
 | `context/perfil_flujo_trabajo_claude.md` | Contexto del negocio y vocabulario | OK |
 
 ---
@@ -249,10 +281,12 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 1. **Leer siempre los docs en `/docs/` antes de proponer SQL** — contienen las fórmulas exactas verificadas contra el Excel real.
 2. **No usar interés simple** — todas las fórmulas son interés compuesto: `PV * (1+r)^(t/365)`
 3. **El INSERT de tranches va SIEMPRE después de operations y docs** — FK constraints lo exigen
-4. **La tasa `buyer_rate_dec` es EA (Efectiva Anual)** — viene convertida de tasa de descuento mensual
+4. **La tasa `buyer_rate_dec` es EA (Efectiva Anual)** — convertida de tasa de descuento mensual **anticipada** con `(1 - d)^(-12) - 1`. Nunca usar `d` directamente en FV/PV ni hacer `(1+d)^12-1`
 5. **`saldo_cobertura` puede ser 0** si el pagador pagó en la fecha exacta de cobertura
 6. **Partial payments encadenan**: cada abono usa el `saldo_fv` del abono anterior como `saldo_ini_fv`
 7. **STRUKTURA no tiene schema en la BD** — solo administra información. Todo lo financiero va en `sucapital.*`
 8. **Split de comisión**: llamar `public.get_commission_split_type(operation_number)` antes del INSERT de `sucapital.commission_entries` para determinar si aplica 60/40 o 50/50
 9. **Proposals, no migraciones**: todo SQL va en `proposals/sql/` con sufijo `_proposal`. Nada se ejecuta desde este repo.
 10. **NUMERIC(18,4)** para todos los montos en `sucapital.*`; **NUMERIC(18,2)** en `public.*`
+11. **Disponibilidad — todos los ajustes cuentan**: `availability_adjustments` afecta disponibilidad sin filtrar por `tipo_ajuste` ni `afecta_utilidad`. Signo: RETIRO / TRASLADO_SALIDA = negativo, resto = positivo. `AFECTA_UTILIDAD` solo filtra `utilidad_ejecutada`.
+12. **GMF automático**: al insertar `uso_disponibilidad`, calcular `gmf = monto_usado_pv * 0.004` si `days_from_trade <= 40`, si no `gmf = 0`. `days_from_trade = payment_date - trade_date` del tranche relacionado.
