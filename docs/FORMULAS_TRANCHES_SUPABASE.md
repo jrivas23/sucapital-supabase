@@ -119,9 +119,13 @@ Trae la tasa anual EA del deal desde la tabla de operaciones.
 **Fórmula original de la tasa EA (verificada):**
 ```
 tasa_mensual_descuento = deal_discount_monthly_pct / 100
-i_mensual = tasa_mensual_descuento / (1 - tasa_mensual_descuento)
-deal_rate_annual_ea = (1 + i_mensual)^12 - 1
+deal_rate_annual_ea = (1 - tasa_mensual_descuento)^(-12) - 1
 ```
+
+**Nota sobre equivalencia:** La forma de dos pasos `i_m = d/(1-d); (1+i_m)^12 - 1` produce el mismo resultado,
+pero la forma canónica es `(1 - d)^(-12) - 1`. `(1 - d)` es el factor de descuento mensual; elevado a -12
+lo invierte y anualiza en un paso. Nunca usar `(1 + d)^12 - 1` — eso ignoraría la naturaleza anticipada
+de la tasa y subestimaría el rendimiento.
 
 **Implementación en Supabase:** Guardarla como columna normal en `tranches`, calculada al momento del INSERT:
 ```typescript

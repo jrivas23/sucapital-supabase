@@ -130,9 +130,16 @@ FV = PV × (1 + r)^(t/365)    ← NO usar interés simple
 
 ### TRANCHES — campos calculados al INSERT:
 ```typescript
-// Conversión tasa de descuento mensual → EA
-const i_mensual      = tasa_mensual_desc / (1 - tasa_mensual_desc)
-const buyer_rate_dec = Math.pow(1 + i_mensual, 12) - 1
+// Conversión tasa de descuento mensual anticipada → EA
+// Forma canónica: (1 - d)^(-12) - 1
+// donde d = tasa_mensual_desc (tasa anticipada, se cobra sobre FV al inicio)
+const buyer_rate_dec = Math.pow(1 - tasa_mensual_desc, -12) - 1
+
+// Equivalente en dos pasos (misma fórmula, menos directa):
+// const i_mensual  = tasa_mensual_desc / (1 - tasa_mensual_desc)
+// const buyer_rate_dec = Math.pow(1 + i_mensual, 12) - 1
+//
+// NUNCA usar: Math.pow(1 + tasa_mensual_desc, 12) - 1  ← ignora naturaleza anticipada
 
 // Precios
 const fv_portion         = fv_input
