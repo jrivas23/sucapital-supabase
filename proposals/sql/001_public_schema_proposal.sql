@@ -146,9 +146,18 @@ CREATE TABLE IF NOT EXISTS public.tranches (
   notes                 TEXT,
   created_at            TIMESTAMPTZ DEFAULT NOW(),
 
-  -- Columnas GENERATED (calculadas automáticamente)
+  -- Columnas GENERATED (calculadas automáticamente por PostgreSQL)
   days_pricing          INT GENERATED ALWAYS AS (max_payment_date - trade_date) STORED,
-  buyer_rate_dec        NUMERIC(10,8) GENERATED ALWAYS AS (buyer_rate_annual_pct / 100.0) STORED
+  buyer_rate_dec        NUMERIC(10,8) GENERATED ALWAYS AS (buyer_rate_annual_pct / 100.0) STORED,
+
+  -- Columnas calculadas al INSERT por el Server Action (congeladas en el día de la operación)
+  -- Razón: buyer_rate y deal_rate se negocian por operación; el resultado NO debe recalcularse
+  -- si las tasas cambian en operaciones futuras. Verificadas al centavo contra Excel.
+  -- Fórmulas canónicas en: docs/FORMULAS_TRANCHES_SUPABASE.md
+  fv_portion            NUMERIC(18,4),   -- fv_input (si FV) | pv_input*(1+deal_r)^(days/365) (si PV)
+  pv_buyer_pricing      NUMERIC(18,4),   -- fv_portion / (1 + buyer_rate_dec)^(days_pricing/365)
+  pv_deal_pricing       NUMERIC(18,4),   -- fv_portion / (1 + deal_rate_annual_ea)^(days_pricing/365)
+  commission_pricing    NUMERIC(18,4)    -- pv_buyer_pricing - pv_deal_pricing
 );
 
 CREATE INDEX IF NOT EXISTS tranches_buyer_idx ON public.tranches(buyer_tax_id);

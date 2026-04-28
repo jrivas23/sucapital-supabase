@@ -252,4 +252,7 @@ Si el tranche se cierra por abonos parciales, PV y FV cuadran automáticamente.
 4. **La tasa `buyer_rate_dec` es EA (Efectiva Anual)** — viene convertida de tasa de descuento mensual
 5. **`saldo_cobertura` puede ser 0** si el pagador pagó en la fecha exacta de cobertura
 6. **Partial payments encadenan**: cada abono usa el `saldo_fv` del abono anterior como `saldo_ini_fv`
-7. **STRUKTURA no tiene schema 
+7. **STRUKTURA no tiene schema en la BD** — solo administra información. Todo lo financiero va en `sucapital.*`
+8. **Split de comisión**: llamar `public.get_commission_split_type(operation_number)` antes del INSERT de `sucapital.commission_entries` para determinar si aplica 60/40 o 50/50
+9. **Proposals, no migraciones**: todo SQL va en `proposals/sql/` con sufijo `_proposal`. Nada se ejecuta desde este repo.
+10. **NUMERIC(18,4)** para todos los montos en `sucapital.*`; **NUMERIC(18,2)** en `public.*`

@@ -406,4 +406,13 @@ Las siguientes decisiones requieren confirmación humana explícita antes de imp
 
 7. **El split de comisión cuando no hay corredores registrados.** Si `asignacion_corredores` está vacía para una operación, aplicar 60/40 (INTERNO por defecto) — pero documentarlo explícitamente en el INSERT, no dejarlo implícito.
 
-8. **El `buyer_rate_annual_pct` de un comprador.** Puede variar por operación. No tomar la tasa de una operación anterior
+8. **El `buyer_rate_annual_pct` de un comprador.** Puede variar por operación. No tomar la tasa de una operación anterior y reutilizarla en una nueva sin verificar.
+
+9. **Qué tranche corresponde a qué snapshot de disponibilidad** en casos de REINVERSION con múltiples snapshots activos. Requiere revisión manual del estado de disponibilidad en la fecha de la operación.
+
+10. **Cualquier campo con valor en blanco o NULL en el Excel fuente.** No rellenar con ceros, promedios, ni valores por defecto sin autorización humana explícita.
+
+---
+
+*Este documento es fuente de autoridad. Última actualización: 2026-04-28.*
+*Cambios requieren verificación numérica contra el Excel fuente y commit en `docs/` con evidencia.*
